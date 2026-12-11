@@ -125,7 +125,23 @@ const out = {
   wlog: [a.debugLine(true, 4, 0x4, 'ctrl', 'desktop', {context: 'desktop', index: 1, rule: R(4, 'ctrl', 'next-workspace')}, 'held', 'accumulating', a.wheelNote({kind: 'smooth', amount: 0.5}, {acc: 0.5})),
     a.debugLine(true, 5, 0, '', 'desktop', null, 'ignored', 'no-rule-uses-button'), a.inputLabel(8)],
   unbind: [[1, ''], [3, ''], [1, 'ctrl'], [3, 'shift'], [2, ''], [2, 'ctrl'], [8, ''], [9, 'alt+super'], [12, ''], [0, ''], [8, 'bogus'], [2.5, ''], ['8', '']].map(([b, m]) => a.unbindableReason(b, m)),
-  parsed: a.parseRules([[8, '', 'prev-workspace'], [9, 'shift+ctrl', 'next-workspace'], [1, '', 'none'], [3, '', 'none'], [2, '', 'none'], [2, 'alt', 'none'], [8, '', 'rm-rf'], [8, 'hyper', 'none'], [8, ''], 'x', [12, 'super', 'toggle-overview']]).map(r => [r.input.button, r.mods, r.action]),
+  parsed: a.parseRules([[8, '', 'prev-workspace'], [9, 'shift+ctrl', 'next-workspace'], [1, '', 'none'], [3, '', 'none'], [2, '', 'none'], [2, 'alt', 'none'], [8, '', 'rm-rf'], [8, 'hyper', 'none'], [8, ''], 'x', [12, 'super', 'toggle-overview'], [3, 'super', 'toggle-overview'], [1, 'ctrl+alt', 'none']]).map(r => [r.input.button, r.mods, r.action]),
+  parseDropped: a.parseRulesReport([[3, '', 'toggle-overview'], [1, '', 'none'], [2, '', 'none'], [3, 'super', 'toggle-overview'], [8, 'x', 'none'], 'x']).dropped.length,
+  parseDroppedText: a.parseRulesReport([[3, '', 'toggle-overview']]).dropped[0],
+  modOnly: [1, 2, 3, 4, 8].map(b => a.isModifierOnlyButton(b)),
+  plainRules: a.parseRules([[2, '', 'toggle-overview'], [4, '', 'prev-workspace'], [5, '', 'next-workspace'], [6, '', 'none'], [7, '', 'none']]).map(r => r.input.button),
+  rcRules: (() => { const rules = {desktop: a.parseRules([[3, 'super', 'toggle-overview'], [3, '', 'none'], [8, '', 'prev-workspace']]), shell: [], overview: [], 'app-grid': []};
+    return {
+      plain: a.findRule(rules, 'desktop', 3, ''),
+      super: a.findRule(rules, 'desktop', 3, 'super')?.rule.action,
+      superCtrl: a.findRule(rules, 'desktop', 3, 'ctrl+super'),
+      unknownBits: a.findRule(rules, 'desktop', 3, null),
+      onShellSurface: a.findRule(rules, 'shell', 3, 'super'),
+      inOverview: a.findRule(rules, 'overview', 3, 'super'),
+      back: a.findRule(rules, 'desktop', 8, '')?.rule.action,
+      usesButton3: a.anyRuleUsesButton(rules, 3), usesButton1: a.anyRuleUsesButton(rules, 1),
+      rules: rules.desktop.length,
+    }; })(),
   parseJunk: [a.parseRules(null), a.parseRules('x'), a.parseRules({})].map(r => r.length),
   serialized: a.serializeRules(a.parseRules([[9, 'Shift+ctrl', 'next-workspace']])),
   roundtrip: JSON.stringify(a.serializeRules(a.parseRules([[8, '', 'prev-workspace'], [9, 'ctrl+shift', 'none']]))),
@@ -307,7 +323,7 @@ eq '.wheelDefaults|"\(.threshold)/\(.minInterval)"' "1/400" "wheel defaults in a
 eq '.wheelKeys|join(" ")' "wheel-threshold wheel-min-interval" "wheel setting keys"
 eq '.wheelLimits|map(join(":"))|join(" ")' "wheel-threshold:0.1:20 wheel-min-interval:50:3000" "wheel setting limits"
 grep -q '<range min="0.1" max="20"/>' "$xml" && grep -q '<range min="50" max="3000"/>' "$xml" && pass "schema ranges equal the limits in actions.js" || fail "schema ranges differ from WHEEL_SETTINGS"
-eq '.wheelUnbind|map(tostring)|join("|")' 'Wheel rules need a modifier unless "Require a modifier" is turned off.|Wheel rules need a modifier unless "Require a modifier" is turned off.|null|null|Unknown modifier.|null|The middle button needs at least one modifier.' "wheel rules need a modifier by default; a stored bare wheel rule is the explicit opt-out (middle still refused)"
+eq '.wheelUnbind|map(tostring)|join("|")' 'Wheel rules need a modifier unless "Require a modifier" is turned off.|Wheel rules need a modifier unless "Require a modifier" is turned off.|null|null|Unknown modifier.|null|null' "wheel rules need a modifier by default; a stored bare wheel rule is the explicit opt-out (a plain middle button is fine too)"
 eq '.wheelParsed|join(" ")' "wheel,up,4,ctrl,next-workspace wheel,down,5,,prev-workspace wheel,left,6,,none wheel,right,7,alt,none" "parseRules keeps wheel rules (also without modifier, the explicit choice); 6 and 7 are the horizontal wheel since 0.5.0"
 eq '.kinds|join(" ")' "button wheel wheel button wheel wheel" "buttons 4 to 7 are wheel inputs, others buttons"
 eq '.wheelDir|map(tostring)|join(" ")' "up down left right null null null null" "wheel direction of 4 to 7, others"
@@ -358,10 +374,23 @@ eq '.wlog[1]' "desktop-mouse-nav: button=wheel-down state=0x0 mods=none context=
 eq '.wlog[2]' 8 "other inputs keep their number in the log"
 
 # buttons
-eq '.unbind|map(tostring)|join("|")' "The primary and secondary buttons cannot be used.|The primary and secondary buttons cannot be used.|The primary and secondary buttons cannot be used.|The primary and secondary buttons cannot be used.|The middle button needs at least one modifier.|null|null|null|null|Not a valid mouse button.|Unknown modifier.|Not a valid mouse button.|Not a valid mouse button." "buttons 1 and 3 are refused, middle needs a modifier, others are fine"
+eq '.unbind|map(tostring)|join("|")' "The primary and secondary buttons need at least one modifier.|The primary and secondary buttons need at least one modifier.|null|null|null|null|null|null|null|Not a valid mouse button.|Unknown modifier.|Not a valid mouse button.|Not a valid mouse button." "buttons 1 and 3 need a modifier, middle needs none, others are fine"
 
 # rules: parse, serialize, duplicates, matching
-eq '.parsed|map(join(","))|join(" ")' "8,,prev-workspace 9,ctrl+shift,next-workspace 2,alt,none 12,super,toggle-overview" "parseRules drops invalid tuples (buttons 1 and 3, bare middle, unknown id, bad modifier, bad shape)"
+eq '.parsed|map(join(","))|join(" ")' "8,,prev-workspace 9,ctrl+shift,next-workspace 2,,none 2,alt,none 12,super,toggle-overview 3,super,toggle-overview 1,alt+ctrl,none" "parseRules drops invalid tuples (bare buttons 1 and 3, unknown id, bad modifier, bad shape) and keeps buttons 1 to 3 with a modifier"
+eq .parseDropped 4 "parseRulesReport counts the dropped entries (bare 3, bare 1, bad modifier, bad shape; bare middle is kept)"
+eq .parseDroppedText "3,,toggle-overview: The primary and secondary buttons need at least one modifier." "a dropped bare button 3 is named with the reason (for the debug log)"
+eq '.modOnly|map(tostring)|join(" ")' "true false true false false" "modifier-only buttons are 1 and 3"
+eq '.plainRules|map(tostring)|join(" ")' "2 4 5 6 7" "plain middle click and plain wheel rules (a stored bare wheel rule) pass the validation"
+eq '.rcRules.rules' 2 "a hand-edited bare button 3 rule is not loaded"
+eq '.rcRules.plain' null "a plain right click matches nothing (stock desktop menu keeps working)"
+eq '.rcRules.super' toggle-overview "Super + right click on the desktop runs the rule"
+eq '.rcRules.superCtrl' null "extra modifiers do not match"
+eq '.rcRules.unknownBits' null "unknown modifier bits match nothing"
+eq '.rcRules.onShellSurface' null "a desktop-only rule is not used on a shell surface"
+eq '.rcRules.inOverview' null "a desktop-only rule is not used in the overview"
+eq '.rcRules.back' prev-workspace "Back still works bare"
+eq '.rcRules.usesButton3 and (.rcRules.usesButton1|not)' true "anyRuleUsesButton sees button 3 only when a rule uses it"
 eq '.parseJunk|join(" ")' "0 0 0" "parseRules survives non-arrays"
 eq '.serialized|tostring' '[[9,"ctrl+shift","next-workspace"]]' "serializeRules writes (button, normalized modifiers, action)"
 eq .roundtrip '[[8,"","prev-workspace"],[9,"ctrl+shift","none"]]' "parse and serialize round-trip"
@@ -421,7 +450,10 @@ grep -q "get_boolean('debug-log')" "$ext/extension.js" && grep -q "get_boolean('
 grep -q "parseRules" "$ext/extension.js" && grep -q "rulesKey" "$ext/extension.js" && pass "extension.js caches parsed rules per context" || fail "rules not cached"
 grep -q "settings.get_\|_settings.get_" <(sed -n '/^    _onCapturedEvent(event)/,$p' "$ext/extension.js") && fail "a press reads GSettings" || pass "no GSettings read in the press path"
 grep -qE "anywhere|desktop-back|shell-forward" "$ext/extension.js" "$ext/prefs.js" "$ext/actions.js" "$xml" && fail "old key or context names still in the sources" || pass "no old key or context names left in the sources"
-grep -q "button === 1 || button === 3" "$ext/extension.js" && pass "extension.js never touches buttons 1 and 3" || fail "buttons 1 and 3 not excluded in extension.js"
+grep -q "button === 1 || button === 3" "$ext/extension.js" && fail "extension.js still has the blanket rule for buttons 1 and 3" || pass "no blanket early return for buttons 1 and 3 in extension.js"
+grep -q "parseRulesReport" "$ext/extension.js" && pass "extension.js loads rules through parseRulesReport (bare buttons 1 to 3 are dropped)" || fail "extension.js does not use parseRulesReport"
+# the press is swallowed only when an action ran, and the release only after such a press
+grep -q "if (info.result !== 'ran')" "$ext/extension.js" && grep -q "this._pressedButton = button;" "$ext/extension.js" && grep -q "if (this._pressedButton === button) {" "$ext/extension.js" && pass "extension.js swallows the release only after a press that ran" || fail "press/release bookkeeping changed"
 grep -q "SUPER_MASK" "$ext/extension.js" && grep -q "MOD4_MASK" "$ext/extension.js" && grep -q "MOD1_MASK" "$ext/extension.js" && pass "extension.js reads Shift, Ctrl, Alt (MOD1) and Super (SUPER_MASK or MOD4_MASK) from the event state" || fail "modifier masks missing"
 grep -q "Clutter.EventType.SCROLL" "$ext/extension.js" && grep -q "get_scroll_direction" "$ext/extension.js" && grep -q "wheelStep" "$ext/extension.js" && pass "extension.js handles scroll events through the accumulator" || fail "wheel handling missing in extension.js"
 grep -q "get_double('wheel-threshold')" "$ext/extension.js" && grep -q "get_double('wheel-min-interval')" "$ext/extension.js" && pass "extension.js caches the wheel settings" || fail "wheel settings not cached"
