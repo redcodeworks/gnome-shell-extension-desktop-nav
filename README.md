@@ -38,7 +38,9 @@ Plain scrolling is never taken over, because every wheel rule needs Alt. All of 
 
 Open the extension's settings (for example `gnome-extensions prefs desktop-mouse-nav@redcodeworks.github.io`, or the Extensions app). Each group is a list of rules: a mouse button, an optional modifier (Ctrl, Shift, Alt, Super or a combination; MEH is Alt+Ctrl+Shift and HYPER is MEH plus Super, and hovering over the modifier dropdown shows the full combination) and an action. The first matching rule wins, and a rule only matches when exactly its modifiers are held.
 
-**Add a rule:** choose "Add rule" at the end of a list, then click the mouse button you want to use. The button is detected, and any modifier keys you hold are pre-filled. Pick the modifier and the action, then choose Add. You can change the modifier or the action later in the list, or delete a rule with the trash button. The primary and secondary buttons cannot be used, the middle button only together with a modifier, and the same button and modifier cannot be bound twice in one list.
+**Add a rule:** choose "Add rule" at the end of a list, then click the mouse button you want to use. The button is detected, and any modifier keys you hold are pre-filled. Pick the modifier and the action, then choose Add. You can change the modifier or the action later in the list, or delete a rule with the trash button. The same button and modifier cannot be bound twice in one list.
+
+**Primary and secondary buttons (off by default):** the left and right buttons are never touched unless you add a rule for them, and then only together with a modifier, so a plain left or right click always goes to GNOME as usual. No rule uses them out of the box. For example, a rule "Super + right click on the empty desktop = Toggle the overview" opens the overview while a plain right click still shows GNOME's own desktop menu. In the dialog a plain left or right click is ignored (so Cancel and Add keep working); hold a modifier key while you click to record one. The middle button and the extra buttons can be used with or without a modifier.
 
 **Where rules apply:**
 

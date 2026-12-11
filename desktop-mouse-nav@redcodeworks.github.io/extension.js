@@ -15,7 +15,7 @@ import * as OverviewControls from 'resource:///org/gnome/shell/ui/overviewContro
 
 import {
     CONTEXTS, actionAvailability, anyRuleUsesButton, debugLine, findRule,
-    isEmulatedScroll, modifiersFromState, newWheelState, pageTarget, parseRules, overviewTransition, pointerContext,
+    isEmulatedScroll, modifiersFromState, newWheelState, pageTarget, parseRulesReport, overviewTransition, pointerContext,
     resolveAction, rulesKey, scrollInput, scrollMeta, wheelButton, wheelConfig, wheelNote, wheelReset, wheelStep,
     workspaceTarget,
 } from './actions.js';
@@ -84,11 +84,17 @@ export default class DesktopMouseNav extends Extension {
 
     // Cache the parsed rules so a button press never reads GSettings.
     _loadActions() {
-        this._rules = {};
-        for (const context of CONTEXTS)
-            this._rules[context] = parseRules(this._settings.get_value(rulesKey(context)).recursiveUnpack());
         this._wrap = this._settings.get_boolean('wrap-workspaces');
         this._debug = this._settings.get_boolean('debug-log');
+        this._rules = {};
+        for (const context of CONTEXTS) {
+            const {rules, dropped} = parseRulesReport(
+                this._settings.get_value(rulesKey(context)).recursiveUnpack());
+            this._rules[context] = rules;
+            // Invalid stored rules (for example a bare button 1 to 3) are ignored, and named in the debug log.
+            for (const reason of dropped)
+                this._logText(`desktop-mouse-nav: ignored invalid rule in ${context}: ${reason}`);
+        }
         this._wheelConfig = wheelConfig(this._settings.get_double('wheel-threshold'),
             this._settings.get_double('wheel-min-interval'));
         this._wheel = wheelReset(this._wheel ?? newWheelState());
@@ -102,10 +108,10 @@ export default class DesktopMouseNav extends Extension {
             type !== Clutter.EventType.BUTTON_RELEASE)
             return Clutter.EVENT_PROPAGATE;
 
-        // Primary and secondary buttons are never touched.
+        // Every button, 1 to 3 included, is only claimed when a rule matches it with its exact
+        // modifiers (parseRules keeps no rule on buttons 1 to 3 without a modifier, so a plain
+        // click always propagates and the stock desktop menu keeps working).
         const button = event.get_button();
-        if (button === 1 || button === 3)
-            return Clutter.EVENT_PROPAGATE;
 
         if (type === Clutter.EventType.BUTTON_RELEASE) {
             // Swallow the release only when we swallowed the press.
@@ -115,6 +121,10 @@ export default class DesktopMouseNav extends Extension {
             }
             return Clutter.EVENT_PROPAGATE;
         }
+
+        // A press whose release never arrived must not make the release of a later, plain click vanish.
+        if (this._pressedButton === button)
+            this._pressedButton = null;
 
         // No rule at all uses this button: nothing to decide.
         const info = anyRuleUsesButton(this._rules, button)
@@ -175,8 +185,13 @@ export default class DesktopMouseNav extends Extension {
 
     // The only log call; nothing is logged (and nothing computed) unless the setting is on.
     _logPress(event, button, info) {
+        if (this._debug)
+            this._logText(this._pressLine(event, button, info));
+    }
+
+    _logText(text) {
         if (this._debug) {
-            console.log(this._pressLine(event, button, info));
+            console.log(text);
         }
     }
 
