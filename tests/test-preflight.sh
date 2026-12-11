@@ -11,7 +11,7 @@ mk() { # NAME : fresh fixture dir seeded from the real extension
     echo "$tmp/f-$1"
 }
 # nolog NAME : drop the extension's own gated console.log call from a fixture
-nolog() { sed -i '/console\.log(this\._pressLine/d' "$tmp/f-$1/extension.js"; }
+nolog() { sed -i '/console\.log(text)/d' "$tmp/f-$1/extension.js"; }
 zipit() { rm -f "$tmp/$1.zip"; make_zip "$tmp/f-$1" "$tmp/$1.zip"; }
 meta() { jq "$2" "$tmp/f-$1/metadata.json" > "$tmp/m" && mv "$tmp/m" "$tmp/f-$1/metadata.json"; }
 

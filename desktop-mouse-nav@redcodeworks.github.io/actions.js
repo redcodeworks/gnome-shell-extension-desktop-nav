@@ -216,19 +216,23 @@ export function buttonName(button) {
         `Button ${button}`;
 }
 
-// null when (button, mods) can be bound, else a short message. The primary (1) and
-// secondary (3) buttons are refused; middle (2) needs at least one modifier; so does the
-// wheel (4 to 7) unless `allowBareWheel` (a rule the user explicitly set to need none).
+// The primary (1) and secondary (3) buttons: usable only together with a modifier, never
+// bare, so a plain click is never taken from the Shell (the stock desktop menu stays).
+export function isModifierOnlyButton(button) {
+    return button === 1 || button === 3;
+}
+
+// null when (button, mods) can be bound, else a short message. Buttons 1 and 3 need at least
+// one modifier, ALWAYS (also for a hand-edited stored rule); so does the wheel (4 to 7)
+// unless `allowBareWheel` (a rule the user explicitly set to need none).
 export function unbindableReason(button, mods, allowBareWheel = false) {
     if (!Number.isInteger(button) || button < 1)
         return 'Not a valid mouse button.';
-    if (button === 1 || button === 3)
-        return 'The primary and secondary buttons cannot be used.';
     const normalized = normalizeModifiers(mods);
     if (normalized === null)
         return 'Unknown modifier.';
-    if (button === 2 && normalized === '')
-        return 'The middle button needs at least one modifier.';
+    if (isModifierOnlyButton(button) && normalized === '')
+        return 'The primary and secondary buttons need at least one modifier.';
     if (isWheelButton(button) && normalized === '' && !allowBareWheel)
         return 'Wheel rules need a modifier unless "Require a modifier" is turned off.';
     return null;
@@ -246,20 +250,32 @@ export function makeRule(button, mods, action) {
 // that cannot be bound, unknown modifiers or action ids) are dropped. A stored wheel rule
 // without a modifier is kept: it is the user's explicit choice.
 export function parseRules(tuples) {
+    return parseRulesReport(tuples).rules;
+}
+
+// Same as parseRules, plus `dropped`: one short text per dropped entry (for the debug log).
+// A stored rule on button 1 or 3 without a modifier is dropped here, so a hand-edited
+// setting cannot claim a plain click.
+export function parseRulesReport(tuples) {
     const rules = [];
+    const dropped = [];
     if (!Array.isArray(tuples))
-        return rules;
+        return {rules, dropped};
     for (const tuple of tuples) {
-        if (!Array.isArray(tuple) || tuple.length !== 3)
+        if (!Array.isArray(tuple) || tuple.length !== 3) {
+            dropped.push('bad shape');
             continue;
+        }
         const [button, mods, action] = tuple;
         const normalized = normalizeModifiers(mods);
-        if (normalized === null || unbindableReason(button, normalized, true) !== null ||
-            !ACTION_IDS.includes(action))
+        const problem = normalized === null ? 'Unknown modifier.' : unbindableReason(button, normalized, true);
+        if (problem !== null || !ACTION_IDS.includes(action)) {
+            dropped.push(`${button},${mods},${action}: ${problem ?? 'unknown action'}`);
             continue;
+        }
         rules.push(makeRule(button, normalized, action));
     }
-    return rules;
+    return {rules, dropped};
 }
 
 // The tuples to store: [[button, mods, action], ...] for GLib.Variant('a(uss)', ...).

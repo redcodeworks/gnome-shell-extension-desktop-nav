@@ -126,7 +126,8 @@ function showRuleDialog(window, context, existingRules, onAdd) {
     });
     const hint = new Gtk.Label({
         label: 'Only a mouse button or the wheel can be detected here, not keyboard keys. '
-            + 'Hold modifier keys while you click or scroll to pre-fill the modifier.',
+            + 'Hold modifier keys while you click or scroll to pre-fill the modifier. '
+            + 'The primary and secondary buttons are only detected with a modifier held.',
         css_classes: ['dim-label'], wrap: true, justify: Gtk.Justification.CENTER,
     });
     const status = new Gtk.Label({label: '', wrap: true, css_classes: ['error'], visible: false});
@@ -210,9 +211,10 @@ function showRuleDialog(window, context, existingRules, onAdd) {
             showStatus('Not a usable mouse button.');
             return;
         }
-        if (button === 1 || button === 3) {
-            // Primary and secondary are refused; this click may be on Cancel, so it is not claimed.
-            showStatus(unbindableReason(button, ''));
+        if ((button === 1 || button === 3) && state === 0) {
+            // A plain primary or secondary click is not detected (it may be on Cancel or Add);
+            // with a modifier held it is.
+            showStatus('The primary and secondary buttons need a modifier: hold Ctrl, Alt, Shift or Super while you click.');
             return;
         }
         detect(button, state);
