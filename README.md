@@ -5,7 +5,7 @@ A GNOME Shell extension: choose what your extra mouse buttons and the mouse whee
 ## Requirements
 
 - GNOME Shell 51 (Wayland)
-- For the install commands: [`just`](https://github.com/casey/just), `unzip`, and (for `just install`) the GitHub CLI `gh`
+- For the install commands: [`just`](https://github.com/casey/just), and, for `just install`, `curl`, `unzip` and `jq` (no GitHub account or `gh` needed)
 
 ## Install
 

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Stub curl for the install tests: serves github.com URLs from $STUB_RELEASES. Releases live in
+# $STUB_RELEASES/<tag>/ (files to download); the file $STUB_RELEASES/_latest holds the tag of the
+# newest non-prerelease (absent = no release: /releases/latest then redirects to /releases).
+# Failure switches: STUB_CURL_EXIT=N (curl error N, e.g. 6 = cannot resolve host),
+# STUB_HTTP=CODE (every request answers CODE), STUB_HTTP_ASSETS=CODE (only downloads do).
+echo "curl $*" >> "${STUB_LOG:-/dev/null}"
+out= fmt=
+while [ $# -gt 1 ]; do
+    case $1 in
+        -o) out=$2; shift ;;
+        -w) fmt=$2; shift ;;
+        --connect-timeout|--max-time) shift ;;
+    esac
+    shift
+done
+url=$1
+reply() { # CODE [REDIRECT]
+    [ "$fmt" = '%{http_code} %{redirect_url}' ] || { echo "stub curl: unexpected -w '$fmt'" >&2; exit 99; }
+    printf '%s %s' "$1" "${2:-}"; exit 0
+}
+if [ -n "${STUB_CURL_EXIT:-}" ]; then echo "curl: ($STUB_CURL_EXIT) Could not resolve host: github.com" >&2; exit "$STUB_CURL_EXIT"; fi
+[ -z "${STUB_HTTP:-}" ] || reply "$STUB_HTTP"
+path=${url#https://github.com/}
+[ "$path" != "$url" ] || { echo "stub curl: unexpected URL $url" >&2; exit 99; }
+path=${path#*/*/}   # drop owner/repo
+case $path in
+    releases/latest)
+        if [ -f "$STUB_RELEASES/_latest" ]; then reply 302 "https://github.com/x/y/releases/tag/$(cat "$STUB_RELEASES/_latest")"; fi
+        reply 302 "https://github.com/x/y/releases" ;;
+    releases/download/*/*)
+        [ -z "${STUB_HTTP_ASSETS:-}" ] || reply "$STUB_HTTP_ASSETS"
+        rest=${path#releases/download/}; tag=${rest%%/*}; file=${rest#*/}
+        [ -f "$STUB_RELEASES/$tag/$file" ] || reply 404
+        cp "$STUB_RELEASES/$tag/$file" "$out"; reply 200 ;;
+    *) echo "stub curl: unhandled $url" >&2; exit 99 ;;
+esac
