@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# scripts/install-remote.sh (behind `just install`) with a stub gh and a temp extensions directory.
+# scripts/install-remote.sh (behind `just install`) with a stub curl and a temp extensions directory.
 . "$(dirname "$0")/lib.sh"
 command -v zip >/dev/null || { echo "zip is required for this test" >&2; exit 1; }
-export STUB_LOG=$tmp/log STUB_RELEASES=$tmp/releases GH=$root/tests/stubs/gh-remote UUID=$uuid RETRY_WAIT=0
+export STUB_LOG=$tmp/log STUB_RELEASES=$tmp/releases CURL=$root/tests/stubs/curl-remote UUID=$uuid RETRY_WAIT=0
 export GNOME_EXTENSIONS_DIR=$tmp/ext
 mkrel() { # TAG VERSION [MARK] : release dir with zip + sha256 (+ manifest.json, which must be ignored)
     local d=$STUB_RELEASES/$1 src=$tmp/src-$1-${3:-}; mkdir -p "$src" "$d"
@@ -39,7 +39,7 @@ expect_rc 0 "install latest release" inst; [ "$(ver)" = 0.1.1 ] && pass "release
 expect_rc 0 "second run is idempotent" inst; expect_out 'already installed' "already installed message"
 expect_rc 0 "named version" inst 0.1.1; expect_out 'already installed' "named version, same zip"
 expect_rc 0 "v-prefixed version" inst v0.1.1; expect_out 'already installed' "v prefix accepted"
-expect_rc 1 "missing release fails" inst 9.9.9
+expect_rc 1 "missing release fails" inst 9.9.9; expect_out 'v9.9.9.*not found' "missing release message"
 expect_rc 1 "an .rc version is not a release" inst 0.6.1.rc3; expect_out 'just install --testing' "rc version points to --testing"
 
 # testing prerelease only (same version-name, different zip)
@@ -67,5 +67,18 @@ mkrel v0.3.0 0.3.0; echo v0.3.0 > "$STUB_RELEASES/_latest"; echo tamper >> "$STU
 expect_rc 1 "checksum mismatch fails" inst; expect_out 'checksum' "checksum message"
 [ "$(ver)" = 0.2.0 ] && pass "old copy kept after a mismatch" || fail "old copy lost"
 
-STUB_FAIL_DOWNLOADS=1 expect_rc 1 "download failure retried then reported" inst 0.1.1; expect_out 'attempt 3 of 3' "three attempts"
+# error classes: a network or server failure is never reported as "no release"
+STUB_HTTP_ASSETS=503 expect_rc 1 "server error on download is retried then reported" inst 0.1.1
+expect_out 'attempt 3 of 3' "three attempts"; expect_out 'HTTP 503' "names the HTTP status"
+if grep -qE 'no release|not found|no testing build' "$tmp/last.out"; then fail "a 503 was reported as missing"; else pass "a 503 is not reported as missing"; fi
+STUB_CURL_EXIT=6 expect_rc 1 "DNS failure on the latest lookup" inst
+expect_out 'Could not resolve host' "says what failed"; expect_out 'could not look up' "lookup failure message"
+if grep -q 'no release' "$tmp/last.out"; then fail "a DNS failure was reported as no release"; else pass "a DNS failure is not no release"; fi
+STUB_CURL_EXIT=28 expect_rc 1 "timeout while downloading --testing" inst --testing
+if grep -q 'no testing build' "$tmp/last.out"; then fail "a timeout was reported as no testing build"; else pass "a timeout is not no testing build"; fi
+STUB_HTTP=500 expect_rc 1 "HTTP 500 on the latest lookup" inst; expect_out 'HTTP 500' "500 named"
+rm -f "$STUB_RELEASES/_latest"
+STUB_HTTP=404 expect_rc 1 "HTTP 404 on the latest lookup means no release" inst; expect_out 'no release' "404 is no release"
+CURL=/nonexistent/curl expect_rc 1 "missing curl" inst; expect_out 'curl is not installed' "missing curl message"
+if grep -q '^gh ' "$tmp/log"; then fail "gh was called"; else pass "no gh call"; fi
 finish

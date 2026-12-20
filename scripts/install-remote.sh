@@ -2,12 +2,14 @@
 # Install a published zip: the latest real release (default), a named release, or the rolling
 # `testing` prerelease. Behind `just install`.
 # Usage: install-remote.sh [VERSION] [--testing] [--dry-run] [help]
-# Environment: UUID (required), GNOME_EXTENSIONS_DIR, RELEASE_REPO, GH (the gh command, for tests),
+# Anonymous: plain curl against github.com (no gh, no login, no API, no rate limit).
+# Environment: UUID (required), GNOME_EXTENSIONS_DIR, RELEASE_REPO, CURL (the curl command, for tests),
 # RETRY_WAIT (seconds between download attempts, default 3).
 set -uo pipefail
 
 repo=${RELEASE_REPO:-redcodeworks/gnome-shell-extension-desktop-nav}
-gh=${GH:-gh}
+curl=${CURL:-curl}
+base=https://github.com/$repo
 uuid=${UUID:?UUID is not set}
 extdir=${GNOME_EXTENSIONS_DIR:-$HOME/.local/share/gnome-shell/extensions}
 wait_s=${RETRY_WAIT:-3}
@@ -28,7 +30,7 @@ Downloads a build of $repo, verifies its .sha256 file and unpacks it into
   help           this text
 
 Other route: just install-local builds the working tree instead of downloading.
-Undo: just uninstall.   Needs: gh (logged in, or the repo is public), unzip, jq.
+Undo: just uninstall.   Needs: curl, unzip, jq (no GitHub account or gh).
 USAGE
 }
 
@@ -54,13 +56,28 @@ fi
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-# retry CMD...: up to 3 attempts, output of the last one in $tmp/err
-retry() {
-    local i
+for tool in "$curl" unzip jq sha256sum; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool is not installed (needed: curl, unzip, jq)" >&2; exit 1; }
+done
+
+# fetch URL DEST OKCODES [-L]: up to 3 attempts. Returns 0 on success, 2 on HTTP 404 (no such release or
+# asset), 1 on anything else (DNS, timeout, 5xx, ...); $reason says what failed, $redirect the Location.
+reason= redirect=
+fetch() {
+    local url=$1 dest=$2 ok=$3 follow=${4:-} i out crc code
     for i in 1 2 3; do
-        if "$@" > "$tmp/out" 2> "$tmp/err"; then return 0; fi
-        grep -qi 'not found' "$tmp/err" && return 2
-        echo "attempt $i of 3 failed: $*" >&2; sleep "$wait_s"
+        out=$("$curl" -sS ${follow:+"$follow"} --connect-timeout 15 --max-time 300 -o "$dest" \
+              -w '%{http_code} %{redirect_url}' "$url" 2> "$tmp/err"); crc=$?
+        code=${out%% *}; redirect=${out#* }
+        if [ $crc = 0 ]; then
+            [[ $code =~ ^($ok)$ ]] && return 0
+            [ "$code" = 404 ] && return 2
+            reason="HTTP $code from $url"
+        else
+            reason="curl failed (exit $crc): $(tr '\n' ' ' < "$tmp/err")"
+        fi
+        echo "attempt $i of 3 failed: $reason" >&2
+        [ "$i" = 3 ] || sleep "$wait_s"
     done
     return 1
 }
@@ -70,34 +87,38 @@ if [ "$testing" = 1 ]; then
 elif [ -n "$version" ]; then
     tag=v${version#v}
 else
-    retry "$gh" release view -R "$repo" --json tagName --jq .tagName; rc=$?
+    # /releases/latest redirects to .../releases/tag/<newest non-prerelease, non-draft>; with no such
+    # release it redirects to .../releases (or answers 404)
+    fetch "$base/releases/latest" /dev/null '30[1237]'; rc=$?
+    if [ $rc = 0 ] && [[ $redirect != */releases/tag/* ]]; then rc=2; fi
     if [ $rc = 2 ]; then
         echo "There is no release of $repo yet." >&2
         echo "Try the latest testing build: just install --testing" >&2
         echo "or build the working tree:    just install-local" >&2
         exit 1
     fi
-    [ $rc = 0 ] || { echo "error: could not look up the latest release of $repo; re-run: just install" >&2; cat "$tmp/err" >&2; exit 1; }
-    tag=$(tr -d '[:space:]' < "$tmp/out")
-    [ -n "$tag" ] || { echo "error: the latest release has no tag" >&2; exit 1; }
+    [ $rc = 0 ] || { echo "error: could not look up the latest release of $repo ($reason); re-run: just install" >&2; exit 1; }
+    tag=${redirect##*/releases/tag/}; tag=${tag%%[?#/]*}
+    [[ $tag =~ ^[0-9A-Za-z._-]+$ ]] || { echo "error: unexpected release tag '$tag' in the redirect" >&2; exit 1; }
 fi
 
-retry "$gh" release download "$tag" -R "$repo" -p '*.zip' -p '*.sha256' -D "$tmp" --clobber; rc=$?
-if [ $rc = 2 ]; then
-    if [ "$tag" = testing ]; then
-        echo "error: there is no testing build yet (it is published after a push to the testing branch passes CI)" >&2
-    else
-        echo "error: release $tag of $repo not found" >&2
+# asset names follow the release workflow: <uuid>.shell-extension.zip and <that>.sha256
+name=$uuid.shell-extension.zip
+for f in "$name" "$name.sha256"; do
+    fetch "$base/releases/download/$tag/$f" "$tmp/$f" 200 -L; rc=$?
+    if [ $rc = 2 ]; then
+        if [ "$tag" = testing ]; then
+            echo "error: there is no testing build yet (it is published after a push to the testing branch passes CI)" >&2
+        else
+            echo "error: release $tag of $repo, or its file $f, not found" >&2
+        fi
+        exit 1
     fi
-    exit 1
-fi
-[ $rc = 0 ] || { echo "error: could not download $tag of $repo; re-run: just install ${version:+$version }${testing:+--testing}" >&2; exit 1; }
+    [ $rc = 0 ] || { echo "error: could not download $f of $tag from $repo ($reason); re-run: just install ${version:+$version }${testing:+--testing}" >&2; exit 1; }
+done
 
-shopt -s nullglob
-zips=("$tmp"/*.zip) sums=("$tmp"/*.sha256)
-[ ${#zips[@]} -eq 1 ] && [ ${#sums[@]} -eq 1 ] || { echo "error: expected exactly one .zip and one .sha256 in $tag" >&2; exit 1; }
-zip=${zips[0]}
-( cd "$tmp" && sha256sum -c "$(basename "${sums[0]}")" >/dev/null ) || { echo "error: checksum mismatch, nothing installed" >&2; exit 1; }
+zip=$tmp/$name
+( cd "$tmp" && sha256sum -c "$name.sha256" >/dev/null 2>&1 ) || { echo "error: checksum mismatch, nothing installed" >&2; exit 1; }
 sum=$(sha256sum "$zip" | cut -d' ' -f1)
 
 new=$(unzip -p "$zip" metadata.json | jq -r '.["version-name"] // "?"')
