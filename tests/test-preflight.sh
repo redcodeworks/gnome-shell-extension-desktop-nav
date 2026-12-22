@@ -48,6 +48,9 @@ expect_rc 1 "console.log fails" pf "$tmp/log.zip"
 mk log2 >/dev/null; nolog log2; printf "if (this._debug)\n    console.log('x');\n" >> "$tmp/f-log2/extension.js"; zipit log2
 expect_rc 0 "one console.log behind if (this._debug) is only a warning" pf "$tmp/log2.zip"; expect_out 'WARN \| code.*behind if \(this._debug\)' "gated console.log warning shown"
 
+mk log2b >/dev/null; nolog log2b; printf "if (this._debug || perf) {\n    console.log('x');\n}\n" >> "$tmp/f-log2b/extension.js"; zipit log2b
+expect_rc 0 "one console.log behind if (this._debug || flag) is only a warning" pf "$tmp/log2b.zip"
+
 mk log3 >/dev/null; nolog log3; printf "if (this._debug) {\n    console.log('x');\n}\nif (this._debug) {\n    console.log('y');\n}\n" >> "$tmp/f-log3/extension.js"; zipit log3
 expect_rc 1 "two gated console.log calls fail" pf "$tmp/log3.zip"
 

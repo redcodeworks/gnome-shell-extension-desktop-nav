@@ -41,9 +41,27 @@ const reasons = (events, cfg = W) => {
   for (const e of events) { const r = a.wheelStep(st, e, cfg); st = r.state; o.push(r.reason); }
   return o.join(',');
 };
+function perfDump() {
+  const st = a.newPerfStats();
+  const empty = [a.perfP99(st), a.perfSummaryLine(st, 10e6)];
+  // 100 calls: 97 x 1us (bucket 0), 2 x 10us (1), 1 x 600us (4): p99 rank 99 lands in bucket 1
+  for (let i = 0; i < 97; i++) a.perfRecord(st, a.perfCategoryIndex('motion'), 1);
+  for (let i = 0; i < 2; i++) a.perfRecord(st, a.perfCategoryIndex('press'), 10);
+  a.perfRecord(st, a.perfCategoryIndex('weird'), 600);
+  const snap = {hist: Array.from(st.hist), counts: Array.from(st.counts), calls: st.calls, sum: st.sumUs, max: st.maxUs, p99: a.perfP99(st)};
+  const line = a.perfSummaryLine(st, 10e6);
+  // bucket edges agree with PERF_BUCKETS_US
+  const edges = a.PERF_BUCKETS_US.flatMap(b => [b - 1, b]).map(us => { const s2 = a.newPerfStats(); a.perfRecord(s2, 0, us); return Array.from(s2.hist).indexOf(1); });
+  const tail = a.newPerfStats(); for (let i = 0; i < 5; i++) a.perfRecord(tail, 0, 900);
+  const tailP = a.perfP99(tail);
+  a.perfReset(st);
+  return {empty, snap, line, edges, tailP, afterReset: [st.calls, st.sumUs, st.maxUs, st.hist.every(x => x === 0), st.counts.every(x => x === 0)],
+    cats: a.PERF_CATEGORIES.length, other: a.PERF_OTHER};
+}
 const out = {
   schema: a.SCHEMA_ID, ids: a.ACTION_IDS, contexts: a.CONTEXTS,
   keys: a.CONTEXTS.map(a.rulesKey),
+  hiddenKeys: a.HIDDEN_KEYS, perf: perfDump(),
   boolKeys: a.BOOLEAN_KEYS, wheelKeys: a.WHEEL_KEYS, wheelDefaults: a.WHEEL_DEFAULTS,
   wheelLimits: a.WHEEL_SETTINGS.map(([k, , , lo, hi]) => [k, lo, hi]),
   norm: ['', 'Shift+ctrl', 'super+alt+ctrl+shift', 'ctrl+ctrl', ' Ctrl + Shift ', 'hyper', 'ctrl+meta', 5, null].map(x => a.normalizeModifiers(x)),
@@ -208,12 +226,12 @@ grep -q "<schema id=\"$(d .schema)\"" "$xml" && pass "schema XML declares that i
 
 # keys: each key, its type and its default, parsed from the XML
 awk -F'"' '/<key name=/ {k=$2; t=$4} /<default>/ {gsub(/.*<default>|<\/default>.*/, ""); print k "|" t "|" $0}' "$xml" | sort > "$tmp/defaults"
-want=$'debug-log|b|false\nrules-app-grid|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27app-grid-prev-page\x27), (7, \x27alt\x27, \x27app-grid-next-page\x27)]\nrules-desktop|a(uss)|[(8, \x27\x27, \x27prev-workspace\x27), (9, \x27\x27, \x27next-workspace\x27), (4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nrules-overview|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nrules-shell|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nwheel-min-interval|d|400\nwheel-threshold|d|1.0\nwrap-workspaces|b|false'
+want=$'debug-log|b|false\nperf-log|b|false\nrules-app-grid|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27app-grid-prev-page\x27), (7, \x27alt\x27, \x27app-grid-next-page\x27)]\nrules-desktop|a(uss)|[(8, \x27\x27, \x27prev-workspace\x27), (9, \x27\x27, \x27next-workspace\x27), (4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nrules-overview|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nrules-shell|a(uss)|[(4, \x27alt\x27, \x27step-in\x27), (5, \x27alt\x27, \x27step-out\x27), (6, \x27alt\x27, \x27prev-workspace\x27), (7, \x27alt\x27, \x27next-workspace\x27)]\nwheel-min-interval|d|400\nwheel-threshold|d|1.0\nwrap-workspaces|b|false'
 [ "$(cat "$tmp/defaults")" = "$want" ] && pass "schema keys and defaults: four a(uss) rule keys (desktop: 8 prev, 9 next and the four Alt wheel rules; shell and overview: the four Alt wheel rules; app grid: Alt wheel with page actions left and right), wheel threshold 1.0 and interval 400 ms, wrap and debug off, no overview or app grid switches" || { fail "schema keys and defaults"; cat "$tmp/defaults" >&2; }
 for old in desktop-back desktop-forward shell-back shell-forward; do
     grep -q "\"$old\"" "$xml" && fail "old key $old still in the schema" || pass "old key $old is gone"
 done
-[ "$(d '(.keys + .boolKeys + .wheelKeys)|sort|join(" ")')" = "$(cut -d'|' -f1 "$tmp/defaults" | tr '\n' ' ' | sed 's/ $//')" ] && pass "schema keys equal actions.js keys" || fail "schema keys differ from actions.js"
+[ "$(d '(.keys + .boolKeys + .wheelKeys + .hiddenKeys)|sort|join(" ")')" = "$(cut -d'|' -f1 "$tmp/defaults" | tr '\n' ' ' | sed 's/ $//')" ] && pass "schema keys equal actions.js keys" || fail "schema keys differ from actions.js"
 
 # the compiled defaults read back through gsettings against a temp schema dir
 if command -v glib-compile-schemas >/dev/null && command -v gsettings >/dev/null; then
@@ -444,7 +462,7 @@ grep -qE "^        case 'move-window|^            return this\._moveFocusedWindo
 grep -q "button.checked = wantGrid" "$ext/extension.js" && grep -q "showApps()" "$ext/extension.js" && pass "extension.js switches states through the show-apps button with a showApps/hide fallback" || fail "state switching missing"
 
 # the only console call is console.log (console.debug is dropped by GJS by default), directly under if (this._debug)
-[ "$(grep -c 'console\.' "$ext/extension.js")" = 1 ] && grep -q 'console\.log(' "$ext/extension.js" && grep -B1 'console\.log' "$ext/extension.js" | grep -q 'if (this\._debug) {' && pass "extension.js logs once with console.log, directly behind if (this._debug)" || fail "logging is not a single console.log behind the flag"
+[ "$(grep -c 'console\.' "$ext/extension.js")" = 1 ] && grep -q 'console\.log(' "$ext/extension.js" && grep -B1 'console\.log' "$ext/extension.js" | grep -q 'if (this\._debug || perf) {' && pass "extension.js logs once with console.log, directly behind if (this._debug)" || fail "logging is not a single console.log behind the flag"
 grep -rq 'console\.debug' "$ext"/*.js && fail "console.debug is dropped by GJS by default, use console.log behind the flag" || pass "no console.debug"
 grep -q "get_boolean('debug-log')" "$ext/extension.js" && grep -q "get_boolean('wrap-workspaces')" "$ext/extension.js" && pass "extension.js caches debug-log and wrap-workspaces" || fail "flags not cached"
 grep -q "parseRules" "$ext/extension.js" && grep -q "rulesKey" "$ext/extension.js" && pass "extension.js caches parsed rules per context" || fail "rules not cached"
@@ -487,4 +505,17 @@ grep -q "from './actions.js'" "$ext/extension.js" && grep -q "from './actions.js
 for lit in $(sed -n '/^    _runAction(action) {/,/^    _toggleOverview/p' "$ext/extension.js" | grep -oE "^        case '[a-z-]+'" | cut -d"'" -f2); do
     case " $(d '.ids|join(" ")') " in *" $lit "*) ;; *) fail "extension.js handles unknown id $lit" ;; esac
 done
+# perf-log (hidden, default off): not in the preferences switches, handler timing helpers
+eq '.hiddenKeys|join(" ")' "perf-log" "perf-log is the one hidden key"
+eq '.perf.empty|map(tostring)|join("|")' "null|desktop-mouse-nav perf: window=10.0s calls/s=0.0 (motion=0.0 crossing=0.0 key=0.0 touch=0.0 scroll=0.0 press=0.0 release=0.0 other=0.0) mean=0.00us max=0us p99=n/a cpu=0.000%" "empty perf window: no p99, zero rates"
+eq '.perf.snap|[.hist,.counts,.calls,.sum,.max,.p99]|tojson' '[[97,2,0,0,1],[97,0,0,0,0,2,0,1],100,717,600,{"us":20,"open":false}]' "perf counters, histogram and p99 bucket"
+eq '.perf.line' "desktop-mouse-nav perf: window=10.0s calls/s=10.0 (motion=9.7 crossing=0.0 key=0.0 touch=0.0 scroll=0.0 press=0.2 release=0.0 other=0.1) mean=7.17us max=600us p99=<20us cpu=0.007%" "perf summary line format"
+eq '.perf.edges|join(",")' "0,1,1,2,2,3,3,4" "histogram bucket edges follow PERF_BUCKETS_US"
+eq '.perf.tailP|tojson' '{"us":900,"open":true}' "p99 in the open bucket reports the maximum"
+eq '.perf.afterReset|tojson' '[0,0,0,true,true]' "perfReset clears everything"
+eq '.perf.other == .perf.cats - 1' true "the other category is the last slot"
+grep -q "perf" "$ext/prefs.js" && fail "prefs.js mentions perf (the key must stay hidden)" || pass "prefs.js does not mention perf"
+grep -qE "this\._perf$" "$ext/extension.js" && grep -q "_onCapturedTimed(event)" "$ext/extension.js" && pass "extension.js connects the timing wrapper only when perf is on" || fail "perf handler selection missing"
+sed -n '/^    disable() {/,/^    }/p' "$ext/extension.js" | grep -q "GLib.Source.remove(this._perfTimer)" && pass "disable() removes the perf timer" || fail "disable() does not remove the perf timer"
+
 finish

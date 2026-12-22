@@ -414,6 +414,78 @@ export function wheelStep(state, input, config) {
 
 export const BOOLEAN_KEYS = [...WORKSPACE_SWITCHES, ...ADVANCED_SWITCHES].map(([key]) => key);
 
+// Hidden settings: in the schema, never shown in the preferences window (set with gsettings).
+export const HIDDEN_KEYS = ['perf-log'];
+
+// --- Event handler cost measurement (hidden `perf-log`; pure, so it is tested without a Shell) ---
+// Category names; the index is the slot in PerfStats.counts.
+export const PERF_CATEGORIES = ['motion', 'crossing', 'key', 'touch', 'scroll', 'press', 'release', 'other'];
+export const PERF_OTHER = PERF_CATEGORIES.length - 1;
+// Upper bounds (exclusive, microseconds) of the histogram buckets; the last bucket is open.
+export const PERF_BUCKETS_US = [5, 20, 100, 500];
+
+export function perfCategoryIndex(name) {
+    const i = PERF_CATEGORIES.indexOf(name);
+    return i < 0 ? PERF_OTHER : i;
+}
+
+// All fields are preallocated numbers or typed arrays: recording never allocates.
+export function newPerfStats() {
+    return {
+        counts: new Uint32Array(PERF_CATEGORIES.length),
+        hist: new Uint32Array(PERF_BUCKETS_US.length + 1),
+        calls: 0, sumUs: 0, maxUs: 0,
+    };
+}
+
+export function perfReset(stats) {
+    stats.counts.fill(0);
+    stats.hist.fill(0);
+    stats.calls = 0;
+    stats.sumUs = 0;
+    stats.maxUs = 0;
+}
+
+// One handler call: category slot and elapsed microseconds. The thresholds repeat
+// PERF_BUCKETS_US as literals on purpose (hot path); a test keeps both in step.
+export function perfRecord(stats, category, us) {
+    stats.counts[category]++;
+    stats.calls++;
+    stats.sumUs += us;
+    if (us > stats.maxUs)
+        stats.maxUs = us;
+    stats.hist[us < 5 ? 0 : us < 20 ? 1 : us < 100 ? 2 : us < 500 ? 3 : 4]++;
+}
+
+// Estimated 99th percentile: the upper bound of the bucket holding it (the maximum for the
+// open last bucket). Returns {us, open}; null without calls.
+export function perfP99(stats) {
+    if (stats.calls === 0)
+        return null;
+    const rank = Math.ceil(stats.calls * 0.99);
+    let seen = 0;
+    for (let i = 0; i < stats.hist.length; i++) {
+        seen += stats.hist[i];
+        if (seen >= rank)
+            return i < PERF_BUCKETS_US.length ? {us: PERF_BUCKETS_US[i], open: false} : {us: stats.maxUs, open: true};
+    }
+    return {us: stats.maxUs, open: true};
+}
+
+// The one summary line: events/s per category, calls/s, mean and max handler time, the p99
+// estimate and the share of one core the handler used. `wallUs` = time since the last reset.
+export function perfSummaryLine(stats, wallUs) {
+    const secs = wallUs > 0 ? wallUs / 1e6 : 1;
+    const per = n => (n / secs).toFixed(1);
+    const cats = PERF_CATEGORIES.map((name, i) => `${name}=${per(stats.counts[i])}`).join(' ');
+    const mean = stats.calls > 0 ? stats.sumUs / stats.calls : 0;
+    const p99 = perfP99(stats);
+    const p99Text = p99 === null ? 'n/a' : p99.open ? `>=${PERF_BUCKETS_US[PERF_BUCKETS_US.length - 1]}us` : `<${p99.us}us`;
+    const cpu = (stats.sumUs / (secs * 1e6)) * 100;
+    return `desktop-mouse-nav perf: window=${secs.toFixed(1)}s calls/s=${per(stats.calls)} (${cats}) ` +
+        `mean=${mean.toFixed(2)}us max=${stats.maxUs}us p99=${p99Text} cpu=${cpu.toFixed(3)}%`;
+}
+
 // Where the pointer is, for a press the extension sees: 'app-grid' and 'overview'
 // while the overview is open, else 'desktop' (empty desktop) or 'shell' (another
 // Shell surface, such as the top bar).

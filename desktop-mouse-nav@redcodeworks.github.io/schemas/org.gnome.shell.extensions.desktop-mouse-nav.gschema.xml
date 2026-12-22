@@ -43,5 +43,10 @@
       <summary>Log button presses</summary>
       <description>For troubleshooting: write one line per mouse button press or wheel event to the journal.</description>
     </key>
+    <key name="perf-log" type="b">
+      <default>false</default>
+      <summary>Measure the event handler (developer aid)</summary>
+      <description>Hidden, not shown in the preferences window. While on, the extension times every event its stage handler sees and writes one summary line to the journal every 10 seconds. Off by default, and then it costs nothing.</description>
+    </key>
   </schema>
 </schemalist>

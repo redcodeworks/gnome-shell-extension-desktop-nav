@@ -6,6 +6,7 @@
 // windows to extensions. Default: Back/Forward switch workspaces on the empty desktop.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -16,6 +17,7 @@ import * as OverviewControls from 'resource:///org/gnome/shell/ui/overviewContro
 import {
     CONTEXTS, actionAvailability, anyRuleUsesButton, debugLine, findRule,
     isEmulatedScroll, modifiersFromState, newWheelState, pageTarget, parseRulesReport, overviewTransition, pointerContext,
+    PERF_OTHER, newPerfStats, perfCategoryIndex, perfRecord, perfReset, perfSummaryLine,
     resolveAction, rulesKey, scrollInput, scrollMeta, wheelButton, wheelConfig, wheelNote, wheelReset, wheelStep,
     workspaceTarget,
 } from './actions.js';
@@ -50,6 +52,22 @@ const SCROLL_NAMES = new Map([
 
 // Events mutter synthesizes (the smooth twin of a wheel notch, the discrete steps of a
 // touchpad) carry this flag and are skipped (UNVERIFIED binding name; undefined = no filter).
+// Clutter event type -> perf category slot (perf-log only; unknown types count as 'other').
+// Names are looked up defensively: a missing enum member is simply not mapped.
+const PERF_TABLE = new Uint8Array(64).fill(perfCategoryIndex('other'));
+for (const [name, category] of [
+    ['MOTION', 'motion'], ['ENTER', 'crossing'], ['LEAVE', 'crossing'],
+    ['KEY_PRESS', 'key'], ['KEY_RELEASE', 'key'],
+    ['TOUCH_BEGIN', 'touch'], ['TOUCH_UPDATE', 'touch'], ['TOUCH_END', 'touch'], ['TOUCH_CANCEL', 'touch'],
+    ['SCROLL', 'scroll'], ['BUTTON_PRESS', 'press'], ['BUTTON_RELEASE', 'release'],
+]) {
+    const value = Clutter.EventType[name];
+    if (Number.isInteger(value) && value >= 0 && value < PERF_TABLE.length)
+        PERF_TABLE[value] = perfCategoryIndex(category);
+}
+
+const PERF_INTERVAL_SECONDS = 10;
+
 const EMULATED_FLAG = Clutter.EventFlags?.POINTER_EMULATED;
 
 // ControlsState.APP_GRID is 2 (UNVERIFIED export, hence the fallback).
@@ -59,11 +77,64 @@ export default class DesktopMouseNav extends Extension {
     enable() {
         this._pressedButton = null;
         this._wheel = newWheelState();
+        this._capturedId = 0;
+        this._perf = false;
+        this._perfTimer = 0;
+        this._perfStats = null;
         this._settings = this.getSettings();
         this._loadActions();
         this._settingsChangedId = this._settings.connect('changed', () => this._loadActions());
-        this._capturedId = global.stage.connect(
-            'captured-event', (_stage, event) => this._onCapturedEvent(event));
+        this._connectCaptured();
+    }
+
+    // The stage handler. With perf-log off it is the plain handler (no wrapper, no extra
+    // branch); with it on, a timing wrapper is connected instead (see _setPerf).
+    _connectCaptured() {
+        if (this._capturedId) {
+            global.stage.disconnect(this._capturedId);
+            this._capturedId = 0;
+        }
+        const handler = this._perf
+            ? (_stage, event) => this._onCapturedTimed(event)
+            : (_stage, event) => this._onCapturedEvent(event);
+        this._capturedId = global.stage.connect('captured-event', handler);
+    }
+
+    // perf-log on: time the handler per event. Counters are preallocated numbers (no
+    // allocation per event); the type lookup is done before the first timestamp.
+    _onCapturedTimed(event) {
+        const type = event.type();
+        const category = type >= 0 && type < PERF_TABLE.length ? PERF_TABLE[type] : PERF_OTHER;
+        const t0 = GLib.get_monotonic_time();
+        const result = this._onCapturedEvent(event);
+        perfRecord(this._perfStats, category, GLib.get_monotonic_time() - t0);
+        return result;
+    }
+
+    // Start or stop the measurement when the cached setting changed.
+    _setPerf(on) {
+        if (on === this._perf)
+            return;
+        this._perf = on;
+        if (this._perfTimer) {
+            GLib.Source.remove(this._perfTimer);
+            this._perfTimer = 0;
+        }
+        if (on) {
+            this._perfStats ??= newPerfStats();
+            perfReset(this._perfStats);
+            this._perfStart = GLib.get_monotonic_time();
+            this._perfTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, PERF_INTERVAL_SECONDS, () => {
+                const now = GLib.get_monotonic_time();
+                this._logText(perfSummaryLine(this._perfStats, now - this._perfStart), true);
+                perfReset(this._perfStats);
+                this._perfStart = now;
+                return GLib.SOURCE_CONTINUE;
+            });
+        }
+        // After enable() connected the handler, switch it; during enable() it is connected later.
+        if (this._capturedId)
+            this._connectCaptured();
     }
 
     disable() {
@@ -75,6 +146,12 @@ export default class DesktopMouseNav extends Extension {
             this._settings.disconnect(this._settingsChangedId);
             this._settingsChangedId = 0;
         }
+        if (this._perfTimer) {
+            GLib.Source.remove(this._perfTimer);
+            this._perfTimer = 0;
+        }
+        this._perf = false;
+        this._perfStats = null;
         this._settings = null;
         this._rules = null;
         this._debug = false;
@@ -86,6 +163,7 @@ export default class DesktopMouseNav extends Extension {
     _loadActions() {
         this._wrap = this._settings.get_boolean('wrap-workspaces');
         this._debug = this._settings.get_boolean('debug-log');
+        this._setPerf(this._settings.get_boolean('perf-log'));
         this._rules = {};
         for (const context of CONTEXTS) {
             const {rules, dropped} = parseRulesReport(
@@ -189,8 +267,8 @@ export default class DesktopMouseNav extends Extension {
             this._logText(this._pressLine(event, button, info));
     }
 
-    _logText(text) {
-        if (this._debug) {
+    _logText(text, perf = false) {
+        if (this._debug || perf) {
             console.log(text);
         }
     }
