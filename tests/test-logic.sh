@@ -63,7 +63,9 @@ sed -n '/^    _onOverviewPress(event) {/,/^    }/p' "$js" | grep -q "Main.overvi
 grep -qE "GLib|timeout_add|get_actor_at_pos|gi://Meta" "$js" && fail "extension.js uses timers or looks actors up" || pass "no timers, no actor lookup"
 [ "$(grep -c "\.reactive" "$js")" = 3 ] && pass "the reactive flag is touched only for the background group (read, set, restore)" || fail "reactive flag used elsewhere"
 grep -q "Main.layoutManager?._backgroundGroup" "$js" && grep -q "typeof group.connect" "$js" && grep -q "Main.layoutManager?.overviewGroup" "$js" && grep -q "typeof container.connect" "$js" && pass "the Shell containers are guarded" || fail "container guard missing"
-grep -q "Main.overview.dash?.showAppsButton" "$js" && grep -q "Main.overview.controls?.appDisplay" "$js" && grep -q "typeof appDisplay.goToPage" "$js" && pass "dash button and app display members are guarded" || fail "private member guards missing"
+grep -qE "Main\.overview\.controls" "$js" && fail "extension.js uses Main.overview.controls (it does not exist: controls lives on Main.overview._overview)" || pass "no Main.overview.controls path"
+grep -q "Main.overview._overview?.controls?.appDisplay" "$js" && pass "the app display is reached through Main.overview._overview" || fail "_overview path missing"
+grep -q "Main.overview.dash?.showAppsButton" "$js" && grep -q "Main.overview._overview?.controls?.appDisplay" "$js" && grep -q "typeof appDisplay.goToPage" "$js" && pass "dash button and app display members are guarded" || fail "private member guards missing"
 grep -q "console.log" "$js" && fail "extension.js logs with console.log" || pass "no console.log"
 grep -qE "prefs|settings|getSettings|rules-|perf|_stateAdjustment|Main.panel" "$js" && fail "extension.js still mentions prefs, settings, rules, perf or removed members" || pass "no settings, prefs, rules, perf or removed members"
 if [ -e "$ext/prefs.js" ] || [ -e "$ext/schemas" ]; then fail "prefs.js or schemas are back"; else pass "no prefs.js and no schema"; fi
