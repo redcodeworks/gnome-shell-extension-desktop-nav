@@ -3,6 +3,6 @@
   "description": "Mouse shortcuts for the empty desktop: the middle button opens the overview, and the Back and Forward buttons switch to the previous and next workspace.",
   "uuid": "desktop-mouse-nav@redcodeworks.github.io",
   "shell-version": ["51"],
-  "version-name": "0.8.0",
+  "version-name": "0.8.1",
   "url": "https://github.com/redcodeworks/gnome-shell-extension-desktop-nav"
 }
