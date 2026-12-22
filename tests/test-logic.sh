@@ -45,24 +45,24 @@ eq '.exports|join(" ")' "BUTTON_BACK BUTTON_FORWARD BUTTON_MIDDLE actionFor isOu
 # --- extension.js, source level ---
 js="$ext/extension.js"
 grep -qE "global\.stage|stage\.connect" "$js" && fail "extension.js has a stage-wide handler" || pass "no stage-wide handler"
-[ "$(grep -c "captured-event" "$js")" = 1 ] && grep -q "container.connect('captured-event'" "$js" && pass "the only captured-event is on the overview container" || fail "unexpected captured-event use"
-sed -n '/^    _connectOverview() {/,/^    }/p' "$js" | grep -q "captured-event" && pass "the capture handler is connected only inside _connectOverview" || fail "capture handler connected elsewhere"
-grep -q "overview.connect('showing'" "$js" && grep -q "overview.connect('hidden'" "$js" && pass "the capture handler follows the overview's showing and hidden signals" || fail "overview signals missing"
-sed -n '/^    _connectOverview() {/,/^    }/p' "$js" | grep -q "if (this._capturedId)" && pass "_connectOverview never connects twice" || fail "double connection possible"
-grep -q "if (overview.visible)" "$js" && pass "enable() connects at once when the overview is already open" || fail "overview already open case missing"
-group_conn=$(grep -c "group.connect('button-p\|group.connect('button-r" "$js")
-[ "$group_conn" = 2 ] && grep -q "group.connect('button-press-event'" "$js" && grep -q "group.connect('button-release-event'" "$js" && pass "desktop: press and release on the background group (bubble phase)" || fail "group handlers missing"
+grep -q "captured-event" "$js" && fail "extension.js connects captured-event somewhere" || pass "no captured-event connection anywhere (all handlers are bubble phase on actors)"
+grep -q "group.connect('button-press-event'" "$js" && grep -q "group.connect('button-release-event'" "$js" && pass "desktop: press and release on the background group" || fail "group handlers missing"
+grep -q "container.connect('button-press-event'" "$js" && grep -q "container.connect('button-release-event'" "$js" && pass "overview: press and release on the overview container, connected once in enable()" || fail "overview handlers missing"
+grep -qE "overview\.connect\(|_connectOverview|_capturedId" "$js" && fail "overview signal machinery is back" || pass "no connect-on-showing machinery"
+# the group is not reactive by itself (mutter only emits to reactive actors): set and restored
+grep -q "this._groupWasReactive = !!group.reactive;" "$js" && grep -q "group.reactive = true;" "$js" && pass "enable() remembers the group's reactive flag and sets it" || fail "reactive set missing"
+sed -n '/^    disable() {/,/^    }/p' "$js" | grep -q "this._group.reactive = this._groupWasReactive;" && pass "disable() restores the reactive flag" || fail "reactive restore missing"
+grep -q "clutter_actor_collect_event_actors" "$js" && pass "the reactive requirement cites its mutter source" || fail "source comment missing"
 n_conn=$(grep -cE "\.connect(Object)?\(" "$js")
 n_dis=$(grep -cE "\.disconnect(Object)?\(" "$js")
 dis=$(sed -n '/^    disable() {/,/^    }/p' "$js")
-[ "$n_conn" = 5 ] && [ "$n_dis" = 5 ] && pass "five connects, five disconnects" || fail "connect/disconnect mismatch: $n_conn connects, $n_dis disconnects"
-printf '%s\n' "$dis" | grep -q "this._disconnectOverview()" && printf '%s\n' "$dis" | grep -q "Main.overview.disconnect(this._showingId)" && printf '%s\n' "$dis" | grep -q "Main.overview.disconnect(this._hiddenId)" && printf '%s\n' "$dis" | grep -q "this._group.disconnect(this._pressId)" && printf '%s\n' "$dis" | grep -q "this._group.disconnect(this._releaseId)" && pass "disable() disconnects the group, the overview signals and a connected capture handler" || fail "disable() misses a disconnect"
-sed -n '/^    _disconnectOverview() {/,/^    }/p' "$js" | grep -q "this._overviewGroup.disconnect(this._capturedId)" && pass "_disconnectOverview disconnects the container handler" || fail "container disconnect missing"
-printf '%s\n' "$dis" | grep -q "this._group = null" && pass "disable() drops the group reference" || fail "disable() keeps the group"
-# the capture handler returns at once for everything but presses and releases of our buttons
-sed -n '/^    _onOverviewEvent(event) {/,/^    }/p' "$js" | head -12 | grep -q "BUTTON_PRESS && type !== Clutter.EventType.BUTTON_RELEASE" && pass "the capture handler returns early for other event types" || fail "early return missing"
-grep -qE "GLib|timeout_add|\.reactive|get_actor_at_pos|Meta\." "$js" && fail "extension.js uses timers, changes an actor or looks actors up" || pass "no timers, no actor changes, no actor lookup"
-grep -q "Main.layoutManager?._backgroundGroup" "$js" && grep -q "typeof group.connect" "$js" && grep -q "Main.layoutManager?.overviewGroup" "$js" && pass "the Shell containers are guarded" || fail "container guard missing"
+n_dis_d=$(printf '%s\n' "$dis" | grep -cE "\.disconnect(Object)?\(")
+[ "$n_conn" = 4 ] && [ "$n_dis" = 4 ] && [ "$n_dis_d" = 4 ] && pass "four connects, four disconnects, all in disable()" || fail "connect/disconnect mismatch: $n_conn connects, $n_dis disconnects, $n_dis_d in disable()"
+printf '%s\n' "$dis" | grep -q "this._group = null" && printf '%s\n' "$dis" | grep -q "this._overviewGroup = null" && pass "disable() drops the actor references" || fail "disable() keeps a reference"
+sed -n '/^    _onOverviewPress(event) {/,/^    }/p' "$js" | grep -q "Main.overview.visible" && pass "the overview press handler checks that the overview is open" || fail "overview visible guard missing"
+grep -qE "GLib|timeout_add|get_actor_at_pos|gi://Meta" "$js" && fail "extension.js uses timers or looks actors up" || pass "no timers, no actor lookup"
+[ "$(grep -c "\.reactive" "$js")" = 3 ] && pass "the reactive flag is touched only for the background group (read, set, restore)" || fail "reactive flag used elsewhere"
+grep -q "Main.layoutManager?._backgroundGroup" "$js" && grep -q "typeof group.connect" "$js" && grep -q "Main.layoutManager?.overviewGroup" "$js" && grep -q "typeof container.connect" "$js" && pass "the Shell containers are guarded" || fail "container guard missing"
 grep -q "Main.overview.dash?.showAppsButton" "$js" && grep -q "Main.overview.controls?.appDisplay" "$js" && grep -q "typeof appDisplay.goToPage" "$js" && pass "dash button and app display members are guarded" || fail "private member guards missing"
 grep -q "console.log" "$js" && fail "extension.js logs with console.log" || pass "no console.log"
 grep -qE "prefs|settings|getSettings|rules-|perf|_stateAdjustment|Main.panel" "$js" && fail "extension.js still mentions prefs, settings, rules, perf or removed members" || pass "no settings, prefs, rules, perf or removed members"

@@ -31,6 +31,8 @@ There is nothing to configure. The extension does exactly this, and only with th
 | App grid | Middle | Back to the overview |
 | App grid | Back / Forward | Previous / next page (no wrapping) |
 
+On an app icon the middle button keeps its stock meaning (open a new window), so the overview and app grid toggle works on empty space and on window previews.
+
 Everything else is left to GNOME: left and right clicks (the desktop menu included), other buttons, the wheel, and any press over a window or the top bar. A press the extension uses is not passed on, so the Shell does not act on it as well.
 
 Version 0.8.0 is a breaking change: the preferences window, the wheel rules, modifiers, the top bar rules and the other actions were removed to keep the extension small and stable. Rules saved by older versions are ignored and can be left in place. If you want those features, use version 0.7.0.

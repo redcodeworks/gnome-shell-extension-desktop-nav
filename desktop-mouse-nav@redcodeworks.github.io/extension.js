@@ -6,9 +6,9 @@
 //   App grid: middle goes back to the overview, Back and Forward turn its pages.
 // Anything else, any button with a modifier held, and every other place is left alone.
 //
-// No stage-wide handler: the desktop handlers sit on the Shell's background group (they only
-// see events over the empty desktop), and the overview handler sits on the overview's own
-// container and is connected only while the overview is open.
+// No stage-wide handler and no capture-phase handler: the desktop handlers sit on the Shell's
+// background group (they only see events over the empty desktop), the overview handlers on
+// the overview's own container (they only see events inside the overview). All are bubble phase.
 
 import Clutter from 'gi://Clutter';
 
@@ -29,49 +29,48 @@ export default class DesktopMouseNav extends Extension {
     enable() {
         this._pressedButton = null;
         this._group = null;
+        this._groupWasReactive = false;
         this._pressId = 0;
         this._releaseId = 0;
         this._overviewGroup = null;
-        this._capturedId = 0;
-        this._showingId = 0;
-        this._hiddenId = 0;
+        this._overviewPressId = 0;
+        this._overviewReleaseId = 0;
 
         // Desktop. UNVERIFIED private member (it exists in the 51.2 sources, layout.js). The
-        // group lives as long as the Shell; its children are rebuilt when monitors change,
-        // which does not matter because the handlers are on the group.
+        // group lives as long as the Shell; its children (the wallpaper actors) are rebuilt when
+        // monitors change, which does not matter because the handlers are on the group.
+        // VERIFIED from mutter's clutter-actor.c (clutter_actor_collect_event_actors, used by
+        // clutter-sprite.c to build the emission chain): an actor takes part in an event, in the
+        // capture AND the bubble phase, only when it is reactive. The group is a plain
+        // Meta.BackgroundGroup and is not, so it is made reactive here and restored in disable().
         const group = Main.layoutManager?._backgroundGroup;
         if (group && typeof group.connect === 'function') {
             this._group = group;
-            // Bubble phase: the wallpaper actor under the pointer sees the event first (its
-            // menu gestures only claim the primary and secondary buttons), then the group.
-            // UNVERIFIED: that a bubbled event reaches this non-reactive ancestor.
+            this._groupWasReactive = !!group.reactive;
+            group.reactive = true;
             this._pressId = group.connect('button-press-event', (_actor, event) => this._onDesktopPress(event));
             this._releaseId = group.connect('button-release-event', (_actor, event) => this._onRelease(event));
         } else {
             console.warn('desktop-mouse-nav: no background group, the desktop rules are inactive');
         }
 
-        // Overview and app grid: the capture handler exists only while the overview is open.
-        // 'showing' starts it, 'hidden' (always emitted when the overview has closed) stops it.
-        const overview = Main.overview;
-        if (overview && typeof overview.connect === 'function') {
-            this._showingId = overview.connect('showing', () => this._connectOverview());
-            this._hiddenId = overview.connect('hidden', () => this._disconnectOverview());
-            if (overview.visible)
-                this._connectOverview();
+        // Overview and app grid: the overview's container is created reactive (layout.js), so
+        // button events bubble up to it. Bubble phase: widgets that consume a button themselves
+        // (app icons take the middle button to open a new window) keep it; the window previews
+        // and the empty space do not, so the click reaches us there. Only presses and releases
+        // reach these handlers, and they return at once while the overview is closed.
+        const container = Main.layoutManager?.overviewGroup;
+        if (container && typeof container.connect === 'function') {
+            this._overviewGroup = container;
+            this._overviewPressId = container.connect('button-press-event',
+                (_actor, event) => this._onOverviewPress(event));
+            this._overviewReleaseId = container.connect('button-release-event',
+                (_actor, event) => this._onRelease(event));
         }
     }
 
     disable() {
-        this._disconnectOverview();
-        if (Main.overview) {
-            if (this._showingId)
-                Main.overview.disconnect(this._showingId);
-            if (this._hiddenId)
-                Main.overview.disconnect(this._hiddenId);
-        }
-        this._showingId = 0;
-        this._hiddenId = 0;
+        // Nothing is left connected, even if the Shell is already tearing the actors down.
         if (this._group) {
             try {
                 this._group.disconnect(this._pressId);
@@ -80,36 +79,29 @@ export default class DesktopMouseNav extends Extension {
                 // The group is already gone (Shell shutdown): nothing left to disconnect.
             }
         }
-        this._group = null;
-        this._pressId = 0;
-        this._releaseId = 0;
-        this._pressedButton = null;
-    }
-
-    // Capture phase on the overview's container (UNVERIFIED public member): it runs before
-    // the overview's own children (window previews, the app grid), as the old stage handler
-    // did, so a middle click on a window preview is ours, not the Shell's. Never connected twice.
-    _connectOverview() {
-        if (this._capturedId)
-            return;
-        const container = Main.layoutManager?.overviewGroup;
-        if (!container || typeof container.connect !== 'function')
-            return;
-        this._overviewGroup = container;
-        this._capturedId = container.connect('captured-event',
-            (_actor, event) => this._onOverviewEvent(event));
-    }
-
-    _disconnectOverview() {
-        if (this._capturedId && this._overviewGroup) {
+        if (this._overviewGroup) {
             try {
-                this._overviewGroup.disconnect(this._capturedId);
+                this._overviewGroup.disconnect(this._overviewPressId);
+                this._overviewGroup.disconnect(this._overviewReleaseId);
             } catch (e) {
                 // The container is already gone: nothing left to disconnect.
             }
         }
-        this._capturedId = 0;
+        if (this._group) {
+            try {
+                this._group.reactive = this._groupWasReactive;
+            } catch (e) {
+                // Already gone.
+            }
+        }
+        this._group = null;
+        this._groupWasReactive = false;
+        this._pressId = 0;
+        this._releaseId = 0;
         this._overviewGroup = null;
+        this._overviewPressId = 0;
+        this._overviewReleaseId = 0;
+        this._pressedButton = null;
     }
 
     // Desktop press: ours only with the overview closed (it covers the desktop otherwise).
@@ -123,21 +115,13 @@ export default class DesktopMouseNav extends Extension {
         return this._run('desktop', button);
     }
 
-    // Everything the capture handler sees except presses and releases of our buttons
-    // returns at once.
-    _onOverviewEvent(event) {
-        const type = event.type();
-        if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.BUTTON_RELEASE)
-            return Clutter.EVENT_PROPAGATE;
+    // Overview press, bubble phase (see enable()). The overview holds a modal grab, so
+    // modalCount is not checked here.
+    _onOverviewPress(event) {
         const button = event.get_button();
-        if (!isOurButton(button))
-            return Clutter.EVENT_PROPAGATE;
-        if (type === Clutter.EventType.BUTTON_RELEASE)
-            return this._onRelease(event);
         if (this._pressedButton === button)
             this._pressedButton = null;
-        // The overview holds a modal grab, so modalCount is not checked here.
-        if (!Main.overview.visible || Main.sessionMode.isLocked ||
+        if (!isOurButton(button) || !Main.overview.visible || Main.sessionMode.isLocked ||
             !isPlain(event.get_state(), IGNORED_STATE))
             return Clutter.EVENT_PROPAGATE;
         const grid = this._appGridShowing();
@@ -146,7 +130,9 @@ export default class DesktopMouseNav extends Extension {
         return this._run(grid ? 'app-grid' : 'overview', button);
     }
 
-    // Swallow the release only when the press was swallowed.
+    // Swallow the release only when the press was swallowed. A release goes to the same
+    // emission chain as its press (mutter's implicit grab, clutter-sprite.c), so a middle
+    // press on the desktop that opened the overview is released through the desktop handler.
     _onRelease(event) {
         const button = event.get_button();
         if (this._pressedButton !== button)

@@ -9,9 +9,6 @@ js/ui/sessionMode.js	isLocked	extension.js: Main.sessionMode.isLocked
 js/ui/main.js	^export let overview\b	extension.js: Main.overview.visible
 js/ui/overview.js	get visible\(\)	extension.js: Main.overview.visible
 js/ui/overview.js	^    show\(	extension.js: Main.overview.show
-js/ui/overview.js	signal: 'showing'	extension.js: overview.connect('showing'
-js/ui/overview.js	signal: 'hidden'	extension.js: overview.connect('hidden'
-js/ui/overview.js	class Overview extends Signals\.EventEmitter	extension.js: Main.overview.disconnect
 js/ui/overview.js	get dash\(\)	extension.js: Main.overview.dash
 js/ui/dash.js	this\.showAppsButton =	extension.js: Main.overview.dash?.showAppsButton
 js/ui/main.js	^export let overview\b	extension.js: Main.overview
