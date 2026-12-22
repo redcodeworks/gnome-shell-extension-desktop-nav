@@ -23,11 +23,11 @@ lint-js:
 nested-shell:
     dbus-run-session gnome-shell --devkit --wayland
 
-# Build the installable zip into dist/ (creates the directory first; LICENSE, actions.js and the schema XML go in; no compiled schema).
+# Build the installable zip into dist/ (creates the directory first; LICENSE and actions.js go in).
 [group('development')]
 pack:
     mkdir -p dist
-    gnome-extensions pack --force --out-dir dist --extra-source={{justfile_directory()}}/LICENSE --extra-source=actions.js --schema=schemas/org.gnome.shell.extensions.desktop-mouse-nav.gschema.xml {{uuid}}
+    gnome-extensions pack --force --out-dir dist --extra-source={{justfile_directory()}}/LICENSE --extra-source=actions.js {{uuid}}
 
 # Download and install a build: latest release, a VERSION, or --testing.
 [group('extension')]
@@ -79,7 +79,7 @@ test: lint
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
     export GNOME_EXTENSIONS_DIR="$tmp" SKIP_GNOME_EXTENSIONS=1
     just install-local
-    for f in metadata.json extension.js prefs.js actions.js schemas/org.gnome.shell.extensions.desktop-mouse-nav.gschema.xml; do
+    for f in metadata.json extension.js actions.js; do
         [ -f "$tmp/{{uuid}}/$f" ] || { echo "FAIL: $f missing after install" >&2; exit 1; }
     done
     just install-local   # reinstall replaces the old copy
