@@ -6,7 +6,8 @@
 // The fixed behavior (Kevin's own rules, 2026-12-22):
 //   desktop (overview closed, pointer on the empty desktop):
 //     middle = toggle the overview (opens it), Back = previous workspace, Forward = next workspace
-//   overview (window picker showing):  middle = toggle the app grid (switches to the grid)
+//   overview (window picker showing):  middle = toggle the app grid (switches to the grid),
+//     Back = previous workspace, Forward = next workspace (the overview stays open)
 //   app grid:  middle = toggle the overview (back to the window picker), Back/Forward = page
 // Everything else (other buttons, any modifier) is not ours and propagates.
 
@@ -26,6 +27,8 @@ const ACTIONS = Object.freeze({
     },
     overview: {
         [BUTTON_MIDDLE]: 'toggle-app-grid',
+        [BUTTON_BACK]: 'prev-workspace',
+        [BUTTON_FORWARD]: 'next-workspace',
     },
     'app-grid': {
         [BUTTON_MIDDLE]: 'toggle-overview',

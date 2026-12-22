@@ -28,6 +28,7 @@ There is nothing to configure. The extension does exactly this, and only with th
 | Empty desktop | Middle | Opens the overview |
 | Empty desktop | Back / Forward | Previous / next workspace (no wrapping) |
 | Overview | Middle | Switches to the app grid |
+| Overview | Back / Forward | Previous / next workspace (no wrapping, the overview stays open) |
 | App grid | Middle | Back to the overview |
 | App grid | Back / Forward | Previous / next page (no wrapping) |
 
