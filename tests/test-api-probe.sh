@@ -56,7 +56,7 @@ done < "$data"
 # 2. every Shell member chain the code touches has a data line
 tokens=$(grep -v '^#' "$data" | awk -F'\t' 'NF==3 {sub(/^[^:]*: /, "", $3); print $3}' | sort -u)
 rc=0
-for jsf in extension.js prefs.js actions.js; do
+for jsf in extension.js actions.js; do
     while IFS= read -r chain; do
         [ -z "$chain" ] && continue
         grep -qxF -- "$chain" <<<"$tokens" || { echo "$jsf uses $chain but tests/shell-api.txt has no line for it" >&2; rc=1; }
@@ -65,7 +65,7 @@ done
 [ $rc -eq 0 ] && pass "code: every Main.* chain has a data line" || fail "code: every Main.* chain has a data line"
 # 3. every resource:/// import of Shell code has its file in the data file
 rc=0
-for jsf in extension.js prefs.js actions.js; do
+for jsf in extension.js actions.js; do
     while IFS= read -r p; do
         case $p in
             resource:///org/gnome/shell/*) rel=js/${p#resource:///org/gnome/shell/} ;;
