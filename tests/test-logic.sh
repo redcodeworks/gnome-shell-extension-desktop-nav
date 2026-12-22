@@ -31,7 +31,7 @@ node "$tmp/js/dump.mjs" > "$tmp/dump.json" || { fail "node could not run actions
 eq() { local got; got=$(jq -r "$1" "$tmp/dump.json"); [ "$got" = "$2" ] && pass "$3" || fail "$3 (got: $got)"; }
 
 eq '.table[0]' "-,toggle-overview,-,-,-,-,-,prev-workspace,next-workspace,-,-,-" "desktop: middle toggles the overview, Back and Forward switch workspaces, nothing else"
-eq '.table[1]' "-,toggle-app-grid,-,-,-,-,-,-,-,-,-,-" "overview: only the middle button (to the app grid); Back and Forward do nothing"
+eq '.table[1]' "-,toggle-app-grid,-,-,-,-,-,prev-workspace,next-workspace,-,-,-" "overview window picker: middle goes to the app grid, Back and Forward switch workspaces (like the desktop)"
 eq '.table[2]' "-,toggle-overview,-,-,-,-,-,page-prev,page-next,-,-,-" "app grid: middle goes back to the overview, Back and Forward page"
 eq '.badPlace|join(" ")' "null null null null null" "an unknown place or button gives no action"
 eq '.ours|map(tostring)|join(" ")' "false true false false true true false false" "isOurButton: 2, 8 and 9 only"
