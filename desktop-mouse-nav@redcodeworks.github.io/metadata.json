@@ -1,9 +1,8 @@
 {
   "name": "Desktop Mouse Nav",
-  "description": "Run an action of your choice with mouse buttons: by default, the Back and Forward buttons switch workspaces when the pointer is over the empty desktop, and Alt plus the wheel steps in and out of the overview or switches workspaces. Add your own rules per context, with modifiers, including mouse wheel rules (vertical and horizontal), step in and out of the overview, and top bar menus.",
+  "description": "Mouse shortcuts for the empty desktop: the middle button opens the overview, and the Back and Forward buttons switch to the previous and next workspace.",
   "uuid": "desktop-mouse-nav@redcodeworks.github.io",
   "shell-version": ["51"],
-  "version-name": "0.7.0",
-  "settings-schema": "org.gnome.shell.extensions.desktop-mouse-nav",
+  "version-name": "0.8.0",
   "url": "https://github.com/redcodeworks/gnome-shell-extension-desktop-nav"
 }

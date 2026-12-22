@@ -5,9 +5,17 @@ command -v zip >/dev/null || { echo "zip is required for this test" >&2; exit 1;
 url=https://github.com/redcodeworks/gnome-shell-extension-desktop-nav
 pf() { "$root/scripts/ego-preflight.sh" "$1" --repo-url "$url" --license-dir "$root"; }
 
+# The real extension has no prefs.js and no schema any more; the pre-flight still checks
+# both for any extension, so every fixture except "good" gets a minimal synthetic pair.
 mk() { # NAME : fresh fixture dir seeded from the real extension
     rm -rf "$tmp/f-$1"; mkdir -p "$tmp/f-$1"
     cp -r "$root/$uuid/." "$tmp/f-$1/"
+    if [ "$1" != good ]; then
+        printf "import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';\nexport default class P extends ExtensionPreferences {}\n" > "$tmp/f-$1/prefs.js"
+        mkdir "$tmp/f-$1/schemas"
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<schemalist>\n  <schema id="org.gnome.shell.extensions.desktop-mouse-nav" path="/org/gnome/shell/extensions/desktop-mouse-nav/">\n    <key name="x" type="b"><default>false</default></key>\n  </schema>\n</schemalist>\n' > "$tmp/f-$1/schemas/org.gnome.shell.extensions.desktop-mouse-nav.gschema.xml"
+        jq '. + {"settings-schema": "org.gnome.shell.extensions.desktop-mouse-nav"}' "$tmp/f-$1/metadata.json" > "$tmp/m" && mv "$tmp/m" "$tmp/f-$1/metadata.json"
+    fi
     echo "$tmp/f-$1"
 }
 # nolog NAME : drop the extension's own gated console.log call from a fixture
@@ -17,7 +25,8 @@ meta() { jq "$2" "$tmp/f-$1/metadata.json" > "$tmp/m" && mv "$tmp/m" "$tmp/f-$1/
 
 mk good >/dev/null; zipit good
 expect_rc 0 "the real extension passes" pf "$tmp/good.zip"
-expect_out 'WARN \| code \| extension.js: one console.log behind if \(this._debug\)' "its single gated console.log is a warning"
+expect_out 'Result: \*\*PASS' "pass report"
+grep -q 'console' "$tmp/last.out" && fail "the real extension triggers a console finding" || pass "the real extension has no console finding"
 expect_out 'Result: \*\*PASS' "pass report"
 
 # fixtures that must FAIL
@@ -36,7 +45,7 @@ expect_rc 1 "media file fails" pf "$tmp/media.zip"
 mk mini >/dev/null; { cat "$tmp/f-mini/extension.js"; printf 'const a = %s;\n' "$(printf '1,%.0s' $(seq 1 200))1"; } > "$tmp/m.js"; mv "$tmp/m.js" "$tmp/f-mini/extension.js"; zipit mini
 expect_rc 1 "minified line fails" pf "$tmp/mini.zip"; expect_out 'over 300' "minified message"
 
-mk disc >/dev/null; sed -i '/global.stage.disconnect/d' "$tmp/f-disc/extension.js"; zipit disc
+mk disc >/dev/null; sed -i '/this._group.disconnect/d' "$tmp/f-disc/extension.js"; zipit disc
 expect_rc 1 "missed disconnect fails" pf "$tmp/disc.zip"; expect_out 'disconnect everything' "disconnect message"
 
 mk lang >/dev/null; printf "import * as Lang from 'resource:///org/gnome/gjs/modules/lang.js';\n" >> "$tmp/f-lang/extension.js"; zipit lang
@@ -47,6 +56,9 @@ expect_rc 1 "console.log fails" pf "$tmp/log.zip"
 
 mk log2 >/dev/null; nolog log2; printf "if (this._debug)\n    console.log('x');\n" >> "$tmp/f-log2/extension.js"; zipit log2
 expect_rc 0 "one console.log behind if (this._debug) is only a warning" pf "$tmp/log2.zip"; expect_out 'WARN \| code.*behind if \(this._debug\)' "gated console.log warning shown"
+
+mk log2b >/dev/null; nolog log2b; printf "if (this._debug || perf) {\n    console.log('x');\n}\n" >> "$tmp/f-log2b/extension.js"; zipit log2b
+expect_rc 0 "one console.log behind if (this._debug || flag) is only a warning" pf "$tmp/log2b.zip"
 
 mk log3 >/dev/null; nolog log3; printf "if (this._debug) {\n    console.log('x');\n}\nif (this._debug) {\n    console.log('y');\n}\n" >> "$tmp/f-log3/extension.js"; zipit log3
 expect_rc 1 "two gated console.log calls fail" pf "$tmp/log3.zip"
@@ -103,7 +115,7 @@ expect_rc 1 "a version-name of only periods fails" pf "$tmp/vn4.zip"
 mk vn5 >/dev/null; meta vn5 '.["version-name"] = "12.345.678.9012.5"'; zipit vn5
 expect_rc 1 "a 17-character version-name fails" pf "$tmp/vn5.zip"
 
-mk gsc >/dev/null; mkdir "$tmp/f-gsc/schemas"; echo x > "$tmp/f-gsc/schemas/gschemas.compiled"; zipit gsc
+mk gsc >/dev/null; mkdir -p "$tmp/f-gsc/schemas"; echo x > "$tmp/f-gsc/schemas/gschemas.compiled"; zipit gsc
 expect_rc 1 "gschemas.compiled in the zip fails" pf "$tmp/gsc.zip"; expect_out 'gschemas.compiled' "compiled schema named"
 
 # forbidden imports per file
@@ -127,7 +139,7 @@ mk impy >/dev/null; sed -i "1i import {x} from './other.js';" "$tmp/f-impy/actio
 expect_rc 1 "actions.js importing a module fails" pf "$tmp/impy.zip"
 
 # the allowed imports stay allowed (the real extension passes, see above); the Extensions resource in prefs.js is fine
-grep -q "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js" "$tmp/f-good/prefs.js" && pass "prefs.js uses the allowed Extensions resource import" || fail "prefs.js import changed"
+grep -q "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js" "$tmp/f-gsc/prefs.js" && pass "the fixture prefs.js uses the allowed Extensions resource import" || fail "fixture prefs.js import changed"
 
 # warnings
 mk clip >/dev/null; echo "const c = St.Clipboard.get_default();" >> "$tmp/f-clip/extension.js"; zipit clip

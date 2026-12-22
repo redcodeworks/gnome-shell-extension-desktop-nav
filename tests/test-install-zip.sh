@@ -7,7 +7,10 @@ mk() { # DIR [withschema]
     mkdir -p "$1"
     printf '{"uuid":"%s","version-name":"1","name":"x","description":"x","shell-version":["51"]}\n' "$uuid" > "$1/metadata.json"
     echo "// new" > "$1/extension.js"
-    [ -z "${2:-}" ] || { mkdir -p "$1/schemas"; cp "$root/$uuid"/schemas/*.gschema.xml "$1/schemas/"; }
+    [ -z "${2:-}" ] || {
+        mkdir -p "$1/schemas"
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<schemalist>\n  <schema id="org.gnome.shell.extensions.test-nav" path="/org/gnome/shell/extensions/test-nav/">\n    <key name="x" type="b"><default>false</default></key>\n  </schema>\n</schemalist>\n' > "$1/schemas/org.gnome.shell.extensions.test-nav.gschema.xml"
+    }
 }
 mk "$tmp/s" schema; make_zip "$tmp/s" "$tmp/schema.zip"
 mk "$tmp/n"; make_zip "$tmp/n" "$tmp/noschema.zip"
