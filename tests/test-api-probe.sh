@@ -22,6 +22,24 @@ printf 'js/ui/main.js\tmodalCount\tx\njs/ui/nothere.js\tfoo\tx\n' > "$tmp/unver.
 expect_rc 0 "probe: an absent file is unverifiable, not a failure" run "$tmp/unver.txt" "$src"
 expect_out 'unverifiable +js/ui/nothere.js' "probe: unverifiable listed"
 
+# class-scoped entries (CLASS::MEMBER): the member must be inside that class, not elsewhere in the file.
+# Regression for the 0.8.0 rc3 live test: `controls` is a getter of OverviewActor, not of Overview.
+sc=$tmp/scoped; mkdir -p "$sc/js/ui"
+printf 'class OverviewActor extends St.BoxLayout {\n    get controls() {\n        return 1;\n    }\n}\n\nexport class Overview extends Signals {\n    get dash() {\n        return 2;\n    }\n}\n' > "$sc/js/ui/overview.js"
+printf 'js/ui/overview.js\t^class OverviewActor extends::get controls\\(\\)\tx\njs/ui/overview.js\t^export class Overview extends::get dash\\(\\)\tx\n' > "$tmp/sc-ok.txt"
+expect_rc 0 "probe: scoped entries found in their own class" run "$tmp/sc-ok.txt" "$sc"
+expect_out 'found=2 missing=0' "probe: scoped counts"
+printf 'js/ui/overview.js\t^export class Overview extends::get controls\\(\\)\tx\n' > "$tmp/sc-bad.txt"
+expect_rc 1 "probe: a member that exists only on another class of the file is MISSING (the wrong Main.overview.controls path)" run "$tmp/sc-bad.txt" "$sc"
+expect_out 'MISSING' "probe: the wrong owner is reported"
+printf 'js/ui/overview.js\tget controls\\(\\)\tx\n' > "$tmp/sc-flat.txt"
+expect_rc 0 "probe: the same name WITHOUT a class scope passes (why unscoped entries are not enough)" run "$tmp/sc-flat.txt" "$sc"
+printf 'js/ui/overview.js\t^class Nope extends::get controls\\(\\)\tx\n' > "$tmp/sc-nocls.txt"
+expect_rc 1 "probe: an unknown class is MISSING" run "$tmp/sc-nocls.txt" "$sc"
+# the real data file: every member that is not a plain export is class-scoped, and controls is not claimed for Overview
+grep -E "get controls" "$root/tests/shell-api.txt" | grep -vq "OverviewActor extends::get controls" && fail "an unscoped or wrongly scoped controls entry" || pass "the controls entry is scoped to OverviewActor"
+grep -qE "^js/ui/overview.js.\^export class Overview extends::get controls" "$root/tests/shell-api.txt" && fail "data file claims controls on Overview" || pass "data file does not claim controls on Overview"
+
 # no sources at all: graceful skip
 mkdir -p "$tmp/emptygres" "$tmp/bin"
 printf '#!/bin/sh\necho "dnf stub: no source repos" >&2\nexit 1\n' > "$tmp/bin/dnf"; chmod +x "$tmp/bin/dnf"

@@ -220,7 +220,9 @@ export default class DesktopMouseNav extends Extension {
     // Pages the app grid; never wraps. UNVERIFIED private members: controls.appDisplay
     // (public getter), appDisplay._grid with currentPage and nPages, appDisplay.goToPage.
     _pageAppGrid(step) {
-        const appDisplay = Main.overview.controls?.appDisplay;
+        // `controls` is a getter of the OverviewActor (Main.overview._overview), NOT of Main.overview
+        // itself (the 0.8.0 rc3 live test found that; the Shell uses this._overview.controls too).
+        const appDisplay = Main.overview._overview?.controls?.appDisplay;
         const grid = appDisplay?._grid;
         if (!appDisplay || !grid || typeof appDisplay.goToPage !== 'function')
             return false;

@@ -4,6 +4,10 @@
 #
 # Data: tests/shell-api.txt, one line per symbol, three TAB-separated fields:
 #   file-in-the-shell-source (js/ui/main.js)  <TAB>  symbol or ERE  <TAB>  where the extension uses it
+# The symbol may be scoped to a class: `CLASS-ERE::MEMBER-ERE`. The member must then appear
+# between the first line matching CLASS-ERE and the next line that starts with `}` (the end of
+# a top-level class body), so a name that only exists on ANOTHER class of the same file does
+# not count (found 2026-12-22: `controls` is on OverviewActor, not on Overview).
 # Result per line: found (the pattern matches the file's text), missing (the file is
 # there, the pattern is not), unverifiable (the file could not be obtained).
 #
@@ -45,8 +49,10 @@ while IFS= read -r line || [ -n "$line" ]; do
     [ -n "$f" ] && [ -n "$s" ] && [ -n "${w:-}" ] || bad "line $n: needs three non-empty TAB-separated fields"
     [[ $f =~ ^js/[A-Za-z0-9_./-]+\.js$ ]] || bad "line $n: file '$f' is not a js/... path"
     # an invalid regular expression makes grep exit 2
-    rc=0; grep -E -- "$s" /dev/null >/dev/null 2>&1 || rc=$?
-    [ "$rc" -le 1 ] || bad "line $n: '$s' is not a valid extended regular expression"
+    for part in "${s%%::*}" "${s#*::}"; do
+        rc=0; grep -E -- "$part" /dev/null >/dev/null 2>&1 || rc=$?
+        [ "$rc" -le 1 ] || bad "line $n: '$s' is not a valid extended regular expression"
+    done
     files+=("$f"); syms+=("$s"); wheres+=("$w"); lines+=("$n")
 done < "$data"
 [ "${#files[@]}" -gt 0 ] || bad "no data lines in $data"
@@ -132,7 +138,14 @@ for i in "${!files[@]}"; do
     for r in "${roots[@]}"; do [ -f "$r/$f" ] && { path=$r/$f; break; }; done
     if [ -z "$path" ]; then res=unverifiable; unver=$((unver+1))
     else
-        rc=0; grep -Eq -- "$s" "$path" || rc=$?
+        rc=0
+        if [[ $s == *::* ]]; then
+            # only the body of the named class counts
+            awk -v cls="${s%%::*}" 'BEGIN { p = 0 } !p && $0 ~ cls { p = 1; print; next } p { print } p && /^}/ { exit }' "$path" > "$work/class.txt"
+            grep -Eq -- "${s#*::}" "$work/class.txt" || rc=$?
+        else
+            grep -Eq -- "$s" "$path" || rc=$?
+        fi
         case $rc in
             0) res=found; found=$((found+1)) ;;
             1) res=MISSING; missing=$((missing+1)) ;;
